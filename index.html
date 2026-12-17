@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Неоновый дракон</title>
+<meta name="theme-color" content="#04060c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Дракон">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+  html,body{margin:0;height:100%;background:#04060c;overflow:hidden;
+    touch-action:none;overscroll-behavior:none;-webkit-user-select:none;user-select:none;}
+  canvas{display:block;width:100vw;height:100vh;touch-action:none;}
+  .hint{position:fixed;left:50%;bottom:26px;transform:translateX(-50%);
+    color:#7de3ff;font:13px/1.4 -apple-system,system-ui,sans-serif;
+    letter-spacing:.12em;text-transform:uppercase;opacity:.5;
+    pointer-events:none;transition:opacity .8s;}
+  .hint.off{opacity:0;}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div class="hint" id="hint">веди пальцем — рождается дракон</div>
+<script>
+(() => {
+'use strict';
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d', { alpha: false });
+const hint = document.getElementById('hint');
+
+let W=0,H=0,DPR=1,bgGrad=null;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio||1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W*DPR); canvas.height = Math.round(H*DPR);
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  bgGrad = ctx.createRadialGradient(W/2,H/2,0,W/2,H/2,Math.max(W,H)*0.78);
+  bgGrad.addColorStop(0,'#0a1122');
+  bgGrad.addColorStop(0.55,'#05080f');
+  bgGrad.addColorStop(1,'#020308');
+}
+window.addEventListener('resize',resize); resize();
+
+/* --- туманные спрайты --- */
+const sprites = new Map();
+function getSprite(hue){
+  const key = ((Math.round(hue/12)*12)%360+360)%360;
+  let s = sprites.get(key);
+  if (s) return s;
+  const size = 64, c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  const grd = g.createRadialGradient(size/2,size/2,0,size/2,size/2,size/2);
+  grd.addColorStop(0, `hsla(${key},100%,82%,0.90)`);
+  grd.addColorStop(0.35, `hsla(${key},100%,64%,0.34)`);
+  grd.addColorStop(1, `hsla(${key},100%,55%,0)`);
+  g.fillStyle = grd; g.fillRect(0,0,size,size);
+  sprites.set(key,c); return c;
+}
+
+/* --- туман --- */
+const particles = [];
+const MAX_PARTICLES = 700;
+function spawnMist(x,y,hue,o={}){
+  const count = o.count||1, speed = o.speed??0.6, spread = o.spread??10;
+  for (let i=0;i<count;i++){
+    if (particles.length>=MAX_PARTICLES) return;
+    const a = Math.random()*Math.PI*2, sp = speed*(0.35+Math.random());
+    particles.push({
+      x: x+(Math.random()-0.5)*spread, y: y+(Math.random()-0.5)*spread,
+      vx: Math.cos(a)*sp, vy: Math.sin(a)*sp-0.12,
+      life:0, maxLife:(o.life??1.2)*(0.7+Math.random()*0.6),
+      size:(o.size??22)*(0.6+Math.random()*0.85),
+      hue: hue+(Math.random()-0.5)*26
+    });
+  }
+}
+function updateParticles(dt){
+  for (let i=particles.length-1;i>=0;i--){
+    const p = particles[i]; p.life += dt;
+    if (p.life>=p.maxLife){ particles.splice(i,1); continue; }
+    p.x += p.vx*dt*60; p.y += p.vy*dt*60;
+    p.vx *= 0.965; p.vy *= 0.965; p.vy -= 0.03*dt*60;
+  }
+}
+function drawParticles(){
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i=0;i<particles.length;i++){
+    const p = particles[i], t = p.life/p.maxLife;
+    const alpha = Math.min(1,t*7)*(1-t)*(1-t)*0.55;
+    if (alpha<=0.003) continue;
+    const s = p.size*(0.65+t*1.35);
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(getSprite(p.hue), p.x-s, p.y-s, s*2, s*2);
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* --- искры --- */
+const sparks = [];
+function spawnSpark(x,y,hue){
+  if (sparks.length>250) return;
+  const a = Math.random()*Math.PI*2, sp = 1.5+Math.random()*2.2;
+  sparks.push({
+    x, y, vx:Math.cos(a)*sp, vy:Math.sin(a)*sp-0.5,
+    life:0, maxLife:0.35+Math.random()*0.45,
+    size:1.8+Math.random()*2, hue:hue+Math.random()*40-20
+  });
+}
+function updateSparks(dt){
+  for (let i=sparks.length-1;i>=0;i--){
+    const s = sparks[i]; s.life += dt;
+    if (s.life>=s.maxLife){ sparks.splice(i,1); continue; }
+    s.x += s.vx*dt*60; s.y += s.vy*dt*60;
+    s.vx *= 0.93; s.vy *= 0.93;
+  }
+}
+function drawSparks(){
+  ctx.globalCompositeOperation = 'lighter';
+  for (let i=0;i<sparks.length;i++){
+    const s = sparks[i], t = s.life/s.maxLife;
+    const alpha = (1-t)*(1-t)*0.95;
+    if (alpha<=0.01) continue;
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = `hsl(${s.hue},100%,72%)`;
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.size*(1-t*0.4),0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha = alpha*0.7;
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath(); ctx.arc(s.x,s.y,s.size*0.42,0,Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = 'source-over';
+}
+
+/* --- дракон --- */
+const SEG = 7, BODY_POINTS = 70;
+
+function catmullRom(p0,p1,p2,p3,t){
+  const t2=t*t, t3=t2*t;
+  return {
+    x: 0.5*((2*p1.x)+(-p0.x+p2.x)*t+(2*p0.x-5*p1.x+4*p2.x-p3.x)*t2+(-p0.x+3*p1.x-3*p2.x+p3.x)*t3),
+    y: 0.5*((2*p1.y)+(-p0.y+p2.y)*t+(2*p0.y-5*p1.y+4*p2.y-p3.y)*t2+(-p0.y+3*p1.y-3*p2.y+p3.y)*t3)
+  };
+}
+
+class Dragon {
+  constructor(x,y,hue){
+    this.hue = hue;
+    this.pts = [{x,y}];
+    this.scale = 0.85 + Math.random()*0.35;
+    this.released = false;
+    this.releaseT = 0;
+    this.alpha = 1;
+  }
+  addPoint(x,y){
+    const last = this.pts[this.pts.length-1];
+    const dx = x-last.x, dy = y-last.y;
+    const dist = Math.hypot(dx,dy);
+    if (dist<0.5) return;
+    const steps = Math.min(Math.ceil(dist/SEG), 24);
+    for (let i=1;i<=steps;i++){
+      const t = i/steps;
+      this.pts.push({x: last.x+dx*t, y: last.y+dy*t});
+    }
+    while (this.pts.length > BODY_POINTS) this.pts.shift();
+  }
+}
+
+const dragons = [];
+const active = new Map();
+const HUES = [188, 300, 46, 145, 268, 338, 20];
+let lastHue = 188;
+function pickHue(){
+  let h; do { h = HUES[(Math.random()*HUES.length)|0]; } while (h===lastHue);
+  lastHue = h; return h + (Math.random()-0.5)*14;
+}
+
+function drawHeadProfile(d, hx, hy, ang, time, h0){
+  ctx.save();
+  ctx.translate(hx,hy); ctx.rotate(ang); ctx.scale(d.scale, d.scale);
+
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = d.alpha*0.5;
+  ctx.drawImage(getSprite(d.hue), -60,-60, 120,120);
+  ctx.globalAlpha = d.alpha;
+  ctx.globalCompositeOperation = 'source-over';
+
+  // рога
+  ctx.strokeStyle = `hsla(${(h0+40)%360},100%,88%,0.95)`;
+  ctx.lineWidth = 3.2; ctx.lineCap='round'; ctx.lineJoin='round';
+  for (const s of [-1,1]){
+    ctx.beginPath();
+    ctx.moveTo(-6, s*7);
+    ctx.bezierCurveTo(-15, s*15, -22, s*24, -30, s*32);
+    ctx.stroke();
+  }
+  // грива
+  ctx.fillStyle = `hsla(${(h0+50)%360},100%,76%,0.85)`;
+  for (let i=0;i<3;i++){
+    ctx.beginPath();
+    ctx.moveTo(-10-i*2, -8);
+    ctx.quadraticCurveTo(-22-i*3, -14-i*4, -30-i*3, -6-i*4);
+    ctx.quadraticCurveTo(-18-i*2, -5, -10-i*2, -1);
+    ctx.closePath(); ctx.fill();
+  }
+  // череп в профиль
+  ctx.beginPath();
+  ctx.moveTo(-16,-9);
+  ctx.bezierCurveTo(-8,-13, 8,-13, 18,-8);
+  ctx.bezierCurveTo(26,-5, 32,-2, 34, 0);
+  ctx.bezierCurveTo(32, 3, 26, 7, 18, 9);
+  ctx.bezierCurveTo(8, 13, -8, 13, -16, 10);
+  ctx.bezierCurveTo(-22, 4, -22, -4, -16, -9);
+  ctx.closePath();
+  const hg = ctx.createLinearGradient(-18,0,36,0);
+  hg.addColorStop(0, `hsl(${(h0+40)%360},100%,58%)`);
+  hg.addColorStop(0.5, `hsl(${(h0+120)%360},100%,80%)`);
+  hg.addColorStop(1, `hsl(${(h0+200)%360},100%,88%)`);
+  ctx.fillStyle = hg; ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = `hsla(${(h0+120)%360},100%,92%,0.75)`;
+  ctx.stroke();
+  // линия пасти
+  ctx.beginPath(); ctx.moveTo(6,5);
+  ctx.quadraticCurveTo(22,5, 30,2);
+  ctx.lineWidth = 1.4;
+  ctx.strokeStyle = `hsla(${(h0+200)%360},100%,90%,0.6)`;
+  ctx.stroke();
+  // зубы
+  ctx.fillStyle = '#f0ffff';
+  for (let i=0;i<3;i++){
+    ctx.beginPath();
+    ctx.moveTo(24+i*3, 2); ctx.lineTo(25+i*3, 5); ctx.lineTo(23+i*3, 5);
+    ctx.closePath(); ctx.fill();
+  }
+  // глаз
+  ctx.beginPath(); ctx.arc(8,-4,3.4,0,Math.PI*2);
+  ctx.fillStyle = `hsla(${(h0+60)%360},100%,96%,1)`; ctx.fill();
+  ctx.beginPath(); ctx.arc(9.5,-4,1.5,0,Math.PI*2);
+  ctx.fillStyle = '#08101a'; ctx.fill();
+  // ноздря
+  ctx.beginPath(); ctx.arc(30,-1.5,1.2,0,Math.PI*2);
+  ctx.fillStyle = `hsla(${(h0+200)%360},100%,30%,0.9)`; ctx.fill();
+  // ус
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.strokeStyle = `hsla(${(h0+220)%360},100%,90%,0.85)`;
+  ctx.lineWidth = 2; ctx.lineCap='round';
+  const wv = Math.sin(time*3)*7;
+  ctx.beginPath();
+  ctx.moveTo(30,0);
+  ctx.bezierCurveTo(48,-6+wv, 52,14+wv, 28,38+wv);
+  ctx.stroke();
+  ctx.globalCompositeOperation = 'source-over';
+  // чешуйки на голове
+  ctx.fillStyle = `hsla(${(h0+140)%360},100%,92%,0.4)`;
+  for (let i=0;i<4;i++){
+    ctx.beginPath(); ctx.arc(-10+i*5, -7+(i%2)*2, 1.1, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function drawDragon(d, time){
+  const pts = d.pts, n = pts.length;
+  if (n<4) return;
+
+  // сглаживание Catmull-Rom
+  const SUB = 4;
+  const padded = [
+    {x: 2*pts[0].x-pts[1].x, y: 2*pts[0].y-pts[1].y},
+    ...pts,
+    {x: 2*pts[n-1].x-pts[n-2].x, y: 2*pts[n-1].y-pts[n-2].y}
+  ];
+  const samples = [];
+  for (let i=0;i<n-1;i++){
+    for (let s=0;s<SUB;s++){
+      samples.push(catmullRom(padded[i],padded[i+1],padded[i+2],padded[i+3], s/SUB));
+    }
+  }
+  samples.push(pts[n-1]);
+  const m = samples.length;
+
+  const nx = new Float32Array(m), ny = new Float32Array(m), hw = new Float32Array(m);
+  for (let j=0;j<m;j++){
+    const a = Math.max(0,j-1), b = Math.min(m-1,j+1);
+    let tx = samples[b].x - samples[a].x;
+    let ty = samples[b].y - samples[a].y;
+    const l = Math.hypot(tx,ty)||1;
+    tx /= l; ty /= l;
+    nx[j] = -ty; ny[j] = tx;
+  }
+  const baseW = 15*d.scale;
+  for (let j=0;j<m;j++){
+    const u = j/(m-1);
+    let w = baseW * Math.pow(u, 0.62);
+    const nf = u > 0.85 ? 1 - 0.35*Math.pow((u-0.85)/0.15, 2) : 1;
+    w *= nf;
+    hw[j] = Math.max(0.35, w);
+  }
+
+  // волна по телу
+  const amp = 5.5*d.scale;
+  for (let j=0;j<m;j++){
+    const u = j/(m-1);
+    const off = amp * Math.sin(u*9 - time*5.5) * Math.min(1, u*4) * (1 - u*0.45);
+    samples[j].x += nx[j]*off;
+    samples[j].y += ny[j]*off;
+  }
+
+  const buildPath = (k) => {
+    ctx.beginPath();
+    for (let j=0;j<m;j++){
+      const x = samples[j].x + nx[j]*hw[j]*k;
+      const y = samples[j].y + ny[j]*hw[j]*k;
+      if (j===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+    }
+    for (let j=m-1;j>=0;j--){
+      ctx.lineTo(samples[j].x - nx[j]*hw[j]*k, samples[j].y - ny[j]*hw[j]*k);
+    }
+    ctx.closePath();
+  };
+
+  // неоновое свечение
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.globalAlpha = d.alpha;
+  buildPath(3.2); ctx.fillStyle = `hsla(${d.hue},100%,58%,0.05)`; ctx.fill();
+  buildPath(2.0); ctx.fillStyle = `hsla(${d.hue},100%,64%,0.09)`; ctx.fill();
+  buildPath(1.35); ctx.fillStyle = `hsla(${d.hue},100%,70%,0.13)`; ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  // переливающееся тело
+  const h0 = d.hue + (time*40)%360;
+  const grad = ctx.createLinearGradient(
+    samples[0].x, samples[0].y, samples[m-1].x, samples[m-1].y
+  );
+  grad.addColorStop(0,    `hsla(${(h0)%360},100%,62%,0.15)`);
+  grad.addColorStop(0.25, `hsla(${(h0+70)%360},100%,68%,0.9)`);
+  grad.addColorStop(0.5,  `hsla(${(h0+140)%360},100%,74%,1)`);
+  grad.addColorStop(0.75, `hsla(${(h0+210)%360},100%,72%,0.95)`);
+  grad.addColorStop(1,    `hsla(${(h0+280)%360},100%,76%,0.55)`);
+  buildPath(1);
+  ctx.fillStyle = grad;
+  ctx.globalAlpha = d.alpha;
+  ctx.fill();
+
+  // хребет
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.beginPath();
+  for (let j=0;j<m;j++){
+    if (j===0) ctx.moveTo(samples[j].x,samples[j].y);
+    else ctx.lineTo(samples[j].x,samples[j].y);
+  }
+  ctx.lineWidth = 1.8; ctx.lineCap='round';
+  ctx.strokeStyle = `hsla(${(h0+140)%360},100%,92%,0.5)`;
+  ctx.stroke();
+
+  // чешуйки
+  for (let j=2;j<m-2;j+=2){
+    const u = j/(m-1);
+    if (u<0.08 || u>0.9) continue;
+    const sc = hw[j]*0.85;
+    if (sc<1.2) continue;
+    const scHue = (h0 + u*220) % 360;
+    ctx.fillStyle = `hsla(${scHue},100%,90%,0.35)`;
+    ctx.beginPath();
+    ctx.arc(samples[j].x, samples[j].y, sc*0.3, 0, Math.PI*2);
+    ctx.fill();
+  }
+
+  // шипы на спине
+  ctx.fillStyle = `hsla(${(h0+80)%360},100%,84%,0.82)`;
+  for (let j=Math.floor(m*0.12); j<m*0.9; j+=7){
+    const h = hw[j]*1.7+2;
+    const tipX = samples[j].x + nx[j]*h;
+    const tipY = samples[j].y + ny[j]*h;
+    const pa = samples[Math.max(0,j-2)];
+    const pb = samples[Math.min(m-1,j+2)];
+    ctx.beginPath();
+    ctx.moveTo(pa.x,pa.y); ctx.lineTo(tipX,tipY); ctx.lineTo(pb.x,pb.y);
+    ctx.closePath(); ctx.fill();
+  }
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+
+  // голова
+  const p1 = pts[n-1], p0 = pts[n-2];
+  let ang = Math.atan2(p1.y-p0.y, p1.x-p0.x);
+  if (!isFinite(ang)) ang = 0;
+  drawHeadProfile(d, p1.x, p1.y, ang, time, h0);
+
+  // искры
+  if (Math.random()<0.55){
+    const j = (Math.random()*m)|0;
+    spawnSpark(samples[j].x, samples[j].y, (h0 + Math.random()*80)%360);
+  }
+}
+
+/* --- ввод --- */
+function onDown(e){
+  e.preventDefault();
+  canvas.setPointerCapture?.(e.pointerId);
+  const hue = pickHue();
+  const d = new Dragon(e.clientX, e.clientY, hue);
+  dragons.push(d);
+  active.set(e.pointerId, d);
+  spawnMist(e.clientX, e.clientY, hue, {count:14,size:26,life:1.2,speed:1.5,spread:20});
+  hint.classList.add('off');
+}
+function onMove(e){
+  const d = active.get(e.pointerId);
+  if (!d) return;
+  e.preventDefault();
+  const evs = (e.getCoalescedEvents && e.getCoalescedEvents().length) ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) d.addPoint(ev.clientX, ev.clientY);
+  spawnMist(e.clientX, e.clientY, d.hue, {count:2,size:20,life:1.0,speed:0.6,spread:8});
+}
+function onUp(e){
+  const d = active.get(e.pointerId);
+  if (!d) return;
+  active.delete(e.pointerId);
+  d.released = true;
+  d.releaseT = 0;
+}
+canvas.addEventListener('pointerdown', onDown, {passive:false});
+canvas.addEventListener('pointermove', onMove, {passive:false});
+canvas.addEventListener('pointerup', onUp);
+canvas.addEventListener('pointercancel', onUp);
+canvas.addEventListener('pointerleave', onUp);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+
+/* --- цикл --- */
+let lastT = performance.now();
+function loop(now){
+  const dt = Math.min(0.05, (now-lastT)/1000);
+  lastT = now;
+  const time = now/1000;
+
+  ctx.globalCompositeOperation = 'source-over';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0,0,W,H);
+
+  for (let i=dragons.length-1;i>=0;i--){
+    const d = dragons[i];
+    if (d.released){
+      d.releaseT += dt;
+      d.alpha = Math.max(0, 1 - d.releaseT/1.15);
+      if (d.pts.length>4 && Math.random()<0.9){
+        for (let k=0;k<2;k++){
+          const p = d.pts[(Math.random()*d.pts.length)|0];
+          spawnMist(p.x, p.y, d.hue, {count:1,size:16,life:1.5,speed:0.3,spread:6});
+        }
+      }
+      if (d.alpha<=0){ dragons.splice(i,1); continue; }
+    } else if (d.pts.length>12){
+      const tail = d.pts[Math.max(0, d.pts.length-14)];
+      if (Math.random()<0.55){
+        spawnMist(tail.x, tail.y, d.hue, {count:1,size:14,life:1.6,speed:0.25,spread:6});
+      }
+    }
+  }
+
+  updateParticles(dt);
+  updateSparks(dt);
+  drawParticles();
+  drawSparks();
+  for (const d of dragons) drawDragon(d, time);
+
+  requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+
+/* --- регистрация service worker --- */
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(()=>{});
+  });
+}
+})();
+</script>
+</body>
+</html>
