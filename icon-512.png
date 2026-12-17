@@ -1,0 +1,77 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Иконка 512</title>
+<style>body{background:#111;color:#fff;font-family:sans-serif;padding:20px;text-align:center}
+canvas{background:#04060c;border-radius:22%;display:block;margin:20px auto;width:512px;height:512px;max-width:100%}</style></head>
+<body>
+<h2>icon-512.png</h2>
+<p>Правый клик по картинке → «Сохранить изображение как…» → имя файла: <b>icon-512.png</b></p>
+<canvas id="c" width="512" height="512"></canvas>
+<script>
+(() => {
+  const canvas = document.getElementById('c');
+  const ctx = canvas.getContext('2d');
+  const S = canvas.width;
+
+  const grd = ctx.createRadialGradient(S/2,S/2,0,S/2,S/2,S*0.7);
+  grd.addColorStop(0,'#0a1122');
+  grd.addColorStop(0.55,'#05080f');
+  grd.addColorStop(1,'#020308');
+  ctx.fillStyle = grd;
+  ctx.fillRect(0,0,S,S);
+
+  ctx.save();
+  ctx.translate(S/2, S/2);
+  ctx.scale(S/512, S/512);
+
+  // свечение
+  ctx.globalCompositeOperation = 'lighter';
+  ctx.fillStyle = 'rgba(120,220,255,0.25)';
+  ctx.beginPath(); ctx.arc(0,0,180,0,Math.PI*2); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  // голова
+  ctx.beginPath();
+  ctx.moveTo(-90,-50);
+  ctx.bezierCurveTo(-40,-75, 60,-75, 110,-40);
+  ctx.bezierCurveTo(150,-20, 175,-8, 190,0);
+  ctx.bezierCurveTo(175,15, 150,35, 110,45);
+  ctx.bezierCurveTo(60,68, -40, 68, -90, 50);
+  ctx.bezierCurveTo(-125,20, -125,-20, -90,-50);
+  ctx.closePath();
+  const hg = ctx.createLinearGradient(-100,0,200,0);
+  hg.addColorStop(0,'#00e0ff');
+  hg.addColorStop(0.5,'#66f0ff');
+  hg.addColorStop(1,'#ccffff');
+  ctx.fillStyle = hg;
+  ctx.fill();
+  ctx.lineWidth = 8;
+  ctx.strokeStyle = 'rgba(200,240,255,0.85)';
+  ctx.stroke();
+
+  // рог
+  ctx.strokeStyle = '#ccffff';
+  ctx.lineWidth = 14;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-30,-40);
+  ctx.bezierCurveTo(-70,-90,-110,-130,-160,-170);
+  ctx.stroke();
+
+  // глаз
+  ctx.beginPath(); ctx.arc(40,-20,16,0,Math.PI*2);
+  ctx.fillStyle = '#eaffff'; ctx.fill();
+  ctx.beginPath(); ctx.arc(46,-20,8,0,Math.PI*2);
+  ctx.fillStyle = '#08101a'; ctx.fill();
+
+  // ус
+  ctx.strokeStyle = '#aaf0ff';
+  ctx.lineWidth = 8;
+  ctx.beginPath();
+  ctx.moveTo(170,-5);
+  ctx.bezierCurveTo(220,-30,260,20,180,130);
+  ctx.stroke();
+
+  ctx.restore();
+})();
+</script>
+</body></html>
